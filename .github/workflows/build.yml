@@ -11,9 +11,18 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: Beatles-main
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cari proyek
+        run: |
+          cari() { find . -name settings.gradle.kts -not -path '*/__MACOSX/*' | head -n1; }
+          if [ -z "$(cari)" ]; then
+            for z in *.zip; do [ -f "$z" ] && unzip -q -o "$z"; done
+          fi
+          f="$(cari)"
+          [ -n "$f" ] || { echo "Proyek tidak ditemukan. Upload Beatles-fix.zip ke repo."; ls -la; exit 1; }
+          echo "DIR=$(dirname "$f")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -25,6 +34,7 @@ jobs:
           packages: 'platform-tools'
 
       - name: Siapkan keystore
+        working-directory: ${{ env.DIR }}
         env:
           RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
         run: |
@@ -41,6 +51,7 @@ jobs:
           fi
 
       - name: Buat local.properties
+        working-directory: ${{ env.DIR }}
         run: |
           cat > local.properties << EOT
           sdk.dir=$ANDROID_HOME
@@ -59,12 +70,14 @@ jobs:
           EOT
 
       - name: Build APK
+        working-directory: ${{ env.DIR }}
         run: |
           sed -i 's|tinypinyin = "2.0.3"|tinypinyin = "2.0.1"|g' gradle/libs.versions.toml
           chmod +x gradlew
           ./gradlew assembleFossMobileUniversalRelease --no-daemon --no-configuration-cache 2>&1 | tee build.log || { grep '^e:' build.log; exit 1; }
 
       - name: Beri nama APK VibeX
+        working-directory: ${{ env.DIR }}
         run: |
           apk="$(find app/build/outputs/apk/fossMobileUniversal/release -name '*.apk' | head -n1)"
           cp "$apk" VibeX.apk
@@ -72,4 +85,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: VibeX
-          path: Beatles-main/VibeX.apk
+          path: ${{ env.DIR }}/VibeX.apk
