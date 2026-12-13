@@ -1,0 +1,75 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: Beatles-main
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Siapkan keystore
+        env:
+          RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
+        run: |
+          mkdir -p app/keystore
+          buat() {
+            keytool -genkey -v -keystore "$1" -alias "$2" -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass android -keypass android -dname "CN=VibeX, C=ID"
+          }
+          [ -f app/keystore/debug.keystore ] || buat app/keystore/debug.keystore debugkey
+          if [ -n "$RELEASE_KEYSTORE" ]; then
+            echo "$RELEASE_KEYSTORE" | base64 -d > app/keystore/release.keystore
+          else
+            [ -f app/keystore/release.keystore ] || buat app/keystore/release.keystore nanzbeatles
+          fi
+
+      - name: Buat local.properties
+        run: |
+          cat > local.properties << EOT
+          sdk.dir=$ANDROID_HOME
+          debug.storeFile=keystore/debug.keystore
+          debug.storePassword=android
+          debug.keyAlias=debugkey
+          debug.keyPassword=android
+          debug.persistent.storeFile=keystore/debug.keystore
+          debug.persistent.storePassword=android
+          debug.persistent.keyAlias=debugkey
+          debug.persistent.keyPassword=android
+          release.storeFile=keystore/release.keystore
+          release.storePassword=${{ secrets.RELEASE_STORE_PASSWORD || 'android' }}
+          release.keyAlias=${{ secrets.RELEASE_KEY_ALIAS || 'nanzbeatles' }}
+          release.keyPassword=${{ secrets.RELEASE_KEY_PASSWORD || 'android' }}
+          EOT
+
+      - name: Build APK
+        run: |
+          sed -i 's|tinypinyin = "2.0.3"|tinypinyin = "2.0.1"|g' gradle/libs.versions.toml
+          chmod +x gradlew
+          ./gradlew assembleFossMobileUniversalRelease --no-daemon --no-configuration-cache 2>&1 | tee build.log || { grep '^e:' build.log; exit 1; }
+
+      - name: Beri nama APK VibeX
+        run: |
+          apk="$(find app/build/outputs/apk/fossMobileUniversal/release -name '*.apk' | head -n1)"
+          cp "$apk" VibeX.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VibeX
+          path: Beatles-main/VibeX.apk
